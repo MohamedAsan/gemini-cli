@@ -64,6 +64,14 @@ export async function resolveTelemetrySettings(options: {
     parseBooleanEnvFlag(env['GEMINI_TELEMETRY_TRACES_ENABLED']) ??
     settings.traces;
 
+  const logs =
+    parseBooleanEnvFlag(env['GEMINI_TELEMETRY_LOGS_ENABLED']) ??
+    settings.logs;
+
+  const metrics =
+    parseBooleanEnvFlag(env['GEMINI_TELEMETRY_METRICS_ENABLED']) ??
+    settings.metrics;
+
   const rawTarget =
     argv.telemetryTarget ??
     env['GEMINI_TELEMETRY_TARGET'] ??
@@ -115,6 +123,8 @@ export async function resolveTelemetrySettings(options: {
   return {
     enabled,
     traces,
+    logs,
+    metrics,
     target,
     otlpEndpoint,
     otlpProtocol,

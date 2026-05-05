@@ -1316,6 +1316,94 @@ describe('Server Config (config.ts)', () => {
       const config = new Config(paramsWithoutTelemetry);
       expect(config.getTelemetryOtlpProtocol()).toBe('grpc');
     });
+
+    describe('individual signal controls', () => {
+      it('should return provided logs setting', () => {
+        const params: ConfigParameters = {
+          ...baseParams,
+          telemetry: { enabled: true, logs: false },
+        };
+        const config = new Config(params);
+        expect(config.getTelemetryLogsEnabled()).toBe(false);
+      });
+
+      it('should return default logs setting (true) if not provided', () => {
+        const params: ConfigParameters = {
+          ...baseParams,
+          telemetry: { enabled: true },
+        };
+        const config = new Config(params);
+        expect(config.getTelemetryLogsEnabled()).toBe(true);
+      });
+
+      it('should return provided metrics setting', () => {
+        const params: ConfigParameters = {
+          ...baseParams,
+          telemetry: { enabled: true, metrics: false },
+        };
+        const config = new Config(params);
+        expect(config.getTelemetryMetricsEnabled()).toBe(false);
+      });
+
+      it('should return default metrics setting (true) if not provided', () => {
+        const params: ConfigParameters = {
+          ...baseParams,
+          telemetry: { enabled: true },
+        };
+        const config = new Config(params);
+        expect(config.getTelemetryMetricsEnabled()).toBe(true);
+      });
+
+      it('should return provided traces setting', () => {
+        const params: ConfigParameters = {
+          ...baseParams,
+          telemetry: { enabled: true, traces: false },
+        };
+        const config = new Config(params);
+        expect(config.getTelemetryTracesEnabled()).toBe(false);
+      });
+
+      it('should return default traces setting (true) if not provided', () => {
+        const params: ConfigParameters = {
+          ...baseParams,
+          telemetry: { enabled: true },
+        };
+        const config = new Config(params);
+        expect(config.getTelemetryTracesEnabled()).toBe(true);
+      });
+
+      it('should handle all signals disabled', () => {
+        const params: ConfigParameters = {
+          ...baseParams,
+          telemetry: { enabled: true, logs: false, metrics: false, traces: false },
+        };
+        const config = new Config(params);
+        expect(config.getTelemetryEnabled()).toBe(true);
+        expect(config.getTelemetryLogsEnabled()).toBe(false);
+        expect(config.getTelemetryMetricsEnabled()).toBe(false);
+        expect(config.getTelemetryTracesEnabled()).toBe(false);
+      });
+
+      it('should handle mixed signal settings', () => {
+        const params: ConfigParameters = {
+          ...baseParams,
+          telemetry: { enabled: true, logs: false, metrics: true, traces: false },
+        };
+        const config = new Config(params);
+        expect(config.getTelemetryLogsEnabled()).toBe(false);
+        expect(config.getTelemetryMetricsEnabled()).toBe(true);
+        expect(config.getTelemetryTracesEnabled()).toBe(false);
+      });
+
+      it('should default all signals to true if telemetry object is not provided', () => {
+        const paramsWithoutTelemetry: ConfigParameters = { ...baseParams };
+        delete paramsWithoutTelemetry.telemetry;
+        const config = new Config(paramsWithoutTelemetry);
+        expect(config.getTelemetryLogsEnabled()).toBe(true);
+        expect(config.getTelemetryMetricsEnabled()).toBe(true);
+        expect(config.getTelemetryTracesEnabled()).toBe(true);
+      });
+    });
   });
 
   describe('UseRipgrep Configuration', () => {

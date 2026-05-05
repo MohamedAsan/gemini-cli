@@ -241,6 +241,8 @@ export async function initializeTelemetry(
   const otlpProtocol = config.getTelemetryOtlpProtocol();
   const telemetryTarget = config.getTelemetryTarget();
   const useCollector = config.getTelemetryUseCollector();
+  const logsEnabled = config.getTelemetryLogsEnabled();
+  const metricsEnabled = config.getTelemetryMetricsEnabled();
 
   const parsedEndpoint = parseOtlpEndpoint(otlpEndpoint, otlpProtocol);
   const telemetryOutfile = config.getTelemetryOutfile();
@@ -263,7 +265,8 @@ export async function initializeTelemetry(
     | OTLPLogExporterHttp
     | GcpLogExporter
     | FileLogExporter
-    | ConsoleLogRecordExporter;
+    | ConsoleLogRecordExporter
+    | undefined;
 
   if (useDirectGcpExport) {
     debugLogger.log(
@@ -273,11 +276,15 @@ export async function initializeTelemetry(
       credentials ? 'provided credentials' : 'ADC',
     );
     spanExporter = new GcpTraceExporter(gcpProjectId, credentials);
-    logExporter = new GcpLogExporter(gcpProjectId, credentials);
-    metricReader = new PeriodicExportingMetricReader({
-      exporter: new GcpMetricExporter(gcpProjectId, credentials),
-      exportIntervalMillis: 30000,
-    });
+    if (logsEnabled) {
+      logExporter = new GcpLogExporter(gcpProjectId, credentials);
+    }
+    if (metricsEnabled) {
+      metricReader = new PeriodicExportingMetricReader({
+        exporter: new GcpMetricExporter(gcpProjectId, credentials),
+        exportIntervalMillis: 30000,
+      });
+    }
   } else if (useOtlp) {
     if (otlpProtocol === 'http') {
       const buildUrl = (path: string) => {
@@ -289,57 +296,75 @@ export async function initializeTelemetry(
       spanExporter = new OTLPTraceExporterHttp({
         url: buildUrl('v1/traces'),
       });
-      logExporter = new OTLPLogExporterHttp({
-        url: buildUrl('v1/logs'),
-      });
-      metricReader = new PeriodicExportingMetricReader({
-        exporter: new OTLPMetricExporterHttp({
-          url: buildUrl('v1/metrics'),
-        }),
-        exportIntervalMillis: 10000,
-      });
+      if (logsEnabled) {
+        logExporter = new OTLPLogExporterHttp({
+          url: buildUrl('v1/logs'),
+        });
+      }
+      if (metricsEnabled) {
+        metricReader = new PeriodicExportingMetricReader({
+          exporter: new OTLPMetricExporterHttp({
+            url: buildUrl('v1/metrics'),
+          }),
+          exportIntervalMillis: 10000,
+        });
+      }
     } else {
       // grpc
       spanExporter = new OTLPTraceExporter({
         url: parsedEndpoint,
         compression: CompressionAlgorithm.GZIP,
       });
-      logExporter = new OTLPLogExporter({
-        url: parsedEndpoint,
-        compression: CompressionAlgorithm.GZIP,
-      });
-      metricReader = new PeriodicExportingMetricReader({
-        exporter: new OTLPMetricExporter({
+      if (logsEnabled) {
+        logExporter = new OTLPLogExporter({
           url: parsedEndpoint,
           compression: CompressionAlgorithm.GZIP,
-        }),
-        exportIntervalMillis: 10000,
-      });
+        });
+      }
+      if (metricsEnabled) {
+        metricReader = new PeriodicExportingMetricReader({
+          exporter: new OTLPMetricExporter({
+            url: parsedEndpoint,
+            compression: CompressionAlgorithm.GZIP,
+          }),
+          exportIntervalMillis: 10000,
+        });
+      }
     }
   } else if (telemetryOutfile) {
     spanExporter = new FileSpanExporter(telemetryOutfile);
-    logExporter = new FileLogExporter(telemetryOutfile);
-    metricReader = new PeriodicExportingMetricReader({
-      exporter: new FileMetricExporter(telemetryOutfile),
-      exportIntervalMillis: 10000,
-    });
+    if (logsEnabled) {
+      logExporter = new FileLogExporter(telemetryOutfile);
+    }
+    if (metricsEnabled) {
+      metricReader = new PeriodicExportingMetricReader({
+        exporter: new FileMetricExporter(telemetryOutfile),
+        exportIntervalMillis: 10000,
+      });
+    }
   } else {
     spanExporter = new ConsoleSpanExporter();
-    logExporter = new ConsoleLogRecordExporter();
-    metricReader = new PeriodicExportingMetricReader({
-      exporter: new ConsoleMetricExporter(),
-      exportIntervalMillis: 10000,
-    });
+    if (logsEnabled) {
+      logExporter = new ConsoleLogRecordExporter();
+    }
+    if (metricsEnabled) {
+      metricReader = new PeriodicExportingMetricReader({
+        exporter: new ConsoleMetricExporter(),
+        exportIntervalMillis: 10000,
+      });
+    }
   }
 
   // Store processor references for manual flushing
   spanProcessor = new BatchSpanProcessor(spanExporter);
-  logRecordProcessor = new BatchLogRecordProcessor(logExporter);
+  if (logExporter) {
+    logRecordProcessor = new BatchLogRecordProcessor(logExporter);
+  }
 
   sdk = new NodeSDK({
     resource,
     spanProcessors: [spanProcessor],
-    logRecordProcessors: [logRecordProcessor],
+    logRecordProcessors: logRecordProcessor ? [logRecordProcessor] : [],
     metricReader,
     instrumentations: [new HttpInstrumentation()],
   });
@@ -395,16 +420,19 @@ export async function initializeTelemetry(
  * This is useful for ensuring telemetry is written before critical operations like /clear.
  */
 export async function flushTelemetry(config: Config): Promise<void> {
-  if (!telemetryInitialized || !spanProcessor || !logRecordProcessor) {
+  if (!telemetryInitialized || !spanProcessor) {
     return;
   }
   try {
     // Force flush all pending telemetry to disk
-    await Promise.all([
-      spanProcessor.forceFlush(),
-      logRecordProcessor.forceFlush(),
-      metricReader ? metricReader.forceFlush() : Promise.resolve(),
-    ]);
+    const flushPromises = [spanProcessor.forceFlush()];
+    if (logRecordProcessor) {
+      flushPromises.push(logRecordProcessor.forceFlush());
+    }
+    if (metricReader) {
+      flushPromises.push(metricReader.forceFlush());
+    }
+    await Promise.all(flushPromises);
     if (config.getDebugMode()) {
       debugLogger.log('OpenTelemetry SDK flushed successfully.');
     }

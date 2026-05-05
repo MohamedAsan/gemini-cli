@@ -214,6 +214,8 @@ export interface PlanSettings {
 export interface TelemetrySettings {
   enabled?: boolean;
   traces?: boolean;
+  logs?: boolean;
+  metrics?: boolean;
   target?: TelemetryTarget;
   otlpEndpoint?: string;
   otlpProtocol?: 'grpc' | 'http';
@@ -1075,6 +1077,8 @@ export class Config implements McpContext, AgentLoopContext {
     this.telemetrySettings = {
       enabled: params.telemetry?.enabled ?? false,
       traces: params.telemetry?.traces ?? false,
+      logs: params.telemetry?.logs ?? true,
+      metrics: params.telemetry?.metrics ?? true,
       target: params.telemetry?.target ?? DEFAULT_TELEMETRY_TARGET,
       otlpEndpoint: params.telemetry?.otlpEndpoint ?? DEFAULT_OTLP_ENDPOINT,
       otlpProtocol: params.telemetry?.otlpProtocol,
@@ -2783,6 +2787,14 @@ export class Config implements McpContext, AgentLoopContext {
 
   getTelemetryTracesEnabled(): boolean {
     return this.telemetrySettings.traces ?? false;
+  }
+
+  getTelemetryLogsEnabled(): boolean {
+    return this.telemetrySettings.logs ?? true;
+  }
+
+  getTelemetryMetricsEnabled(): boolean {
+    return this.telemetrySettings.metrics ?? true;
   }
 
   getTelemetryLogPromptsEnabled(): boolean {
