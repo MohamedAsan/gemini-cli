@@ -406,4 +406,186 @@ describe('Telemetry SDK', () => {
       expect.stringContaining('Telemetry credentials have changed'),
     );
   });
+
+  describe('individual signal controls', () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      mockConfig = {
+        getTelemetryEnabled: () => true,
+        getTelemetryLogsEnabled: () => true,
+        getTelemetryMetricsEnabled: () => true,
+        getTelemetryTracesEnabled: () => true,
+        getTelemetryOtlpEndpoint: () => 'http://localhost:4317',
+        getTelemetryOtlpProtocol: () => 'grpc',
+        getTelemetryTarget: () => 'local',
+        getTelemetryUseCollector: () => false,
+        getTelemetryOutfile: () => undefined,
+        getDebugMode: () => false,
+        getSessionId: () => 'test-session',
+        getTelemetryUseCliAuth: () => false,
+        isInteractive: () => false,
+        getExperiments: () => undefined,
+        getExperimentsAsync: async () => undefined,
+        getContentGeneratorConfig: () => undefined,
+      } as unknown as Config;
+    });
+
+    it('should create all exporters when all signals are enabled', async () => {
+      await initializeTelemetry(mockConfig);
+
+      expect(OTLPTraceExporter).toHaveBeenCalled();
+      expect(OTLPLogExporter).toHaveBeenCalled();
+      expect(OTLPMetricExporter).toHaveBeenCalled();
+      expect(NodeSDK.prototype.start).toHaveBeenCalled();
+    });
+
+    it('should not create log exporter when logs are disabled', async () => {
+      vi.spyOn(mockConfig, 'getTelemetryLogsEnabled').mockReturnValue(false);
+
+      await initializeTelemetry(mockConfig);
+
+      expect(OTLPTraceExporter).toHaveBeenCalled();
+      expect(OTLPLogExporter).not.toHaveBeenCalled();
+      expect(OTLPMetricExporter).toHaveBeenCalled();
+      expect(NodeSDK.prototype.start).toHaveBeenCalled();
+    });
+
+    it('should not create metric exporter when metrics are disabled', async () => {
+      vi.spyOn(mockConfig, 'getTelemetryMetricsEnabled').mockReturnValue(
+        false,
+      );
+
+      await initializeTelemetry(mockConfig);
+
+      expect(OTLPTraceExporter).toHaveBeenCalled();
+      expect(OTLPLogExporter).toHaveBeenCalled();
+      expect(OTLPMetricExporter).not.toHaveBeenCalled();
+      expect(NodeSDK.prototype.start).toHaveBeenCalled();
+    });
+
+    it('should not create trace exporter when traces are disabled', async () => {
+      vi.spyOn(mockConfig, 'getTelemetryTracesEnabled').mockReturnValue(false);
+
+      await initializeTelemetry(mockConfig);
+
+      expect(OTLPTraceExporter).not.toHaveBeenCalled();
+      expect(OTLPLogExporter).toHaveBeenCalled();
+      expect(OTLPMetricExporter).toHaveBeenCalled();
+      expect(NodeSDK.prototype.start).toHaveBeenCalled();
+    });
+
+    it('should handle all signals disabled with OTLP exporters', async () => {
+      vi.spyOn(mockConfig, 'getTelemetryLogsEnabled').mockReturnValue(false);
+      vi.spyOn(mockConfig, 'getTelemetryMetricsEnabled').mockReturnValue(
+        false,
+      );
+      vi.spyOn(mockConfig, 'getTelemetryTracesEnabled').mockReturnValue(false);
+
+      await initializeTelemetry(mockConfig);
+
+      expect(OTLPTraceExporter).not.toHaveBeenCalled();
+      expect(OTLPLogExporter).not.toHaveBeenCalled();
+      expect(OTLPMetricExporter).not.toHaveBeenCalled();
+      expect(NodeSDK.prototype.start).toHaveBeenCalled();
+    });
+
+    it('should respect signal controls with GCP exporters', async () => {
+      mockGetApplicationDefault.mockResolvedValue(undefined);
+      vi.spyOn(mockConfig, 'getTelemetryTarget').mockReturnValue(
+        TelemetryTarget.GCP,
+      );
+      vi.spyOn(mockConfig, 'getTelemetryUseCollector').mockReturnValue(false);
+      vi.spyOn(mockConfig, 'getTelemetryOtlpEndpoint').mockReturnValue('');
+      vi.spyOn(mockConfig, 'getTelemetryLogsEnabled').mockReturnValue(false);
+      vi.spyOn(mockConfig, 'getTelemetryMetricsEnabled').mockReturnValue(true);
+
+      const originalEnv = process.env['OTLP_GOOGLE_CLOUD_PROJECT'];
+      process.env['OTLP_GOOGLE_CLOUD_PROJECT'] = 'test-project';
+
+      try {
+        await initializeTelemetry(mockConfig);
+
+        expect(GcpTraceExporter).toHaveBeenCalled();
+        expect(GcpLogExporter).not.toHaveBeenCalled();
+        expect(GcpMetricExporter).toHaveBeenCalled();
+      } finally {
+        if (originalEnv) {
+          process.env['OTLP_GOOGLE_CLOUD_PROJECT'] = originalEnv;
+        } else {
+          delete process.env['OTLP_GOOGLE_CLOUD_PROJECT'];
+        }
+      }
+    });
+
+    it('should respect signal controls with HTTP exporters', async () => {
+      vi.spyOn(mockConfig, 'getTelemetryOtlpProtocol').mockReturnValue('http');
+      vi.spyOn(mockConfig, 'getTelemetryLogsEnabled').mockReturnValue(true);
+      vi.spyOn(mockConfig, 'getTelemetryMetricsEnabled').mockReturnValue(
+        false,
+      );
+      vi.spyOn(mockConfig, 'getTelemetryTracesEnabled').mockReturnValue(true);
+
+      await initializeTelemetry(mockConfig);
+
+      expect(OTLPTraceExporterHttp).toHaveBeenCalled();
+      expect(OTLPLogExporterHttp).toHaveBeenCalled();
+      expect(OTLPMetricExporterHttp).not.toHaveBeenCalled();
+    });
+
+    it('should respect signal controls with file exporters', async () => {
+      vi.spyOn(mockConfig, 'getTelemetryOutfile').mockReturnValue(
+        path.join(os.tmpdir(), 'test.log'),
+      );
+      vi.spyOn(mockConfig, 'getTelemetryLogsEnabled').mockReturnValue(false);
+      vi.spyOn(mockConfig, 'getTelemetryTracesEnabled').mockReturnValue(true);
+
+      await initializeTelemetry(mockConfig);
+
+      // File exporters are not mocked, but we can verify OTLP exporters are not called
+      expect(OTLPTraceExporter).not.toHaveBeenCalled();
+      expect(OTLPLogExporter).not.toHaveBeenCalled();
+      expect(OTLPMetricExporter).not.toHaveBeenCalled();
+      expect(NodeSDK.prototype.start).toHaveBeenCalled();
+    });
+
+    it('should only create trace exporter when only traces enabled', async () => {
+      vi.spyOn(mockConfig, 'getTelemetryLogsEnabled').mockReturnValue(false);
+      vi.spyOn(mockConfig, 'getTelemetryMetricsEnabled').mockReturnValue(
+        false,
+      );
+      vi.spyOn(mockConfig, 'getTelemetryTracesEnabled').mockReturnValue(true);
+
+      await initializeTelemetry(mockConfig);
+
+      expect(OTLPTraceExporter).toHaveBeenCalled();
+      expect(OTLPLogExporter).not.toHaveBeenCalled();
+      expect(OTLPMetricExporter).not.toHaveBeenCalled();
+    });
+
+    it('should only create log exporter when only logs enabled', async () => {
+      vi.spyOn(mockConfig, 'getTelemetryLogsEnabled').mockReturnValue(true);
+      vi.spyOn(mockConfig, 'getTelemetryMetricsEnabled').mockReturnValue(
+        false,
+      );
+      vi.spyOn(mockConfig, 'getTelemetryTracesEnabled').mockReturnValue(false);
+
+      await initializeTelemetry(mockConfig);
+
+      expect(OTLPTraceExporter).not.toHaveBeenCalled();
+      expect(OTLPLogExporter).toHaveBeenCalled();
+      expect(OTLPMetricExporter).not.toHaveBeenCalled();
+    });
+
+    it('should only create metric exporter when only metrics enabled', async () => {
+      vi.spyOn(mockConfig, 'getTelemetryLogsEnabled').mockReturnValue(false);
+      vi.spyOn(mockConfig, 'getTelemetryMetricsEnabled').mockReturnValue(true);
+      vi.spyOn(mockConfig, 'getTelemetryTracesEnabled').mockReturnValue(false);
+
+      await initializeTelemetry(mockConfig);
+
+      expect(OTLPTraceExporter).not.toHaveBeenCalled();
+      expect(OTLPLogExporter).not.toHaveBeenCalled();
+      expect(OTLPMetricExporter).toHaveBeenCalled();
+    });
+  });
 });

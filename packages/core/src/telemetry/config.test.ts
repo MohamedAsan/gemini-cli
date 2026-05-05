@@ -179,5 +179,81 @@ describe('telemetry/config helpers', () => {
         /Invalid telemetry target/i,
       );
     });
+
+    describe('individual signal controls', () => {
+      it('resolves logs, metrics, and traces from settings', async () => {
+        const settings = {
+          logs: false,
+          metrics: true,
+          traces: false,
+        };
+        const resolved = await resolveTelemetrySettings({ settings });
+        expect(resolved.logs).toBe(false);
+        expect(resolved.metrics).toBe(true);
+        expect(resolved.traces).toBe(false);
+      });
+
+      it('resolves logs from env variable', async () => {
+        const env = {
+          GEMINI_TELEMETRY_LOGS_ENABLED: 'false',
+        };
+        const resolved = await resolveTelemetrySettings({ env });
+        expect(resolved.logs).toBe(false);
+      });
+
+      it('resolves metrics from env variable', async () => {
+        const env = {
+          GEMINI_TELEMETRY_METRICS_ENABLED: 'false',
+        };
+        const resolved = await resolveTelemetrySettings({ env });
+        expect(resolved.metrics).toBe(false);
+      });
+
+      it('resolves traces from env variable', async () => {
+        const env = {
+          GEMINI_TELEMETRY_TRACES_ENABLED: 'false',
+        };
+        const resolved = await resolveTelemetrySettings({ env });
+        expect(resolved.traces).toBe(false);
+      });
+
+      it('env overrides settings for signal controls', async () => {
+        const settings = {
+          logs: true,
+          metrics: false,
+          traces: true,
+        };
+        const env = {
+          GEMINI_TELEMETRY_LOGS_ENABLED: 'false',
+          GEMINI_TELEMETRY_METRICS_ENABLED: 'true',
+          GEMINI_TELEMETRY_TRACES_ENABLED: 'false',
+        };
+        const resolved = await resolveTelemetrySettings({ env, settings });
+        expect(resolved.logs).toBe(false);
+        expect(resolved.metrics).toBe(true);
+        expect(resolved.traces).toBe(false);
+      });
+
+      it('handles all signals being disabled', async () => {
+        const settings = {
+          enabled: true,
+          logs: false,
+          metrics: false,
+          traces: false,
+        };
+        const resolved = await resolveTelemetrySettings({ settings });
+        expect(resolved.enabled).toBe(true);
+        expect(resolved.logs).toBe(false);
+        expect(resolved.metrics).toBe(false);
+        expect(resolved.traces).toBe(false);
+      });
+
+      it('defaults to undefined when no settings or env provided', async () => {
+        const resolved = await resolveTelemetrySettings({});
+        expect(resolved.logs).toBeUndefined();
+        expect(resolved.metrics).toBeUndefined();
+        expect(resolved.traces).toBeUndefined();
+      });
+    });
   });
 });
